@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>お休みカレンダー</title>
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -15,7 +15,9 @@
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&display=swap" rel="stylesheet">
 <style>
 :root{--red:#e60012;--ink:#1a1a1a;--line:#eeeeee}
-*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+button{-webkit-user-select:none;user-select:none}
 html,body{margin:0;background:#fff;color:var(--ink);font-family:"Noto Sans JP",system-ui,sans-serif}
 button,select,input{font-family:inherit}
 button{cursor:pointer}
@@ -89,7 +91,7 @@ select{height:46px;font-size:17px;padding:0 8px;border:1px solid #bbb;border-rad
     </div>
     <div class="modes" role="group" aria-label="選ぶもの">
       <button id="mode-off" aria-pressed="true">〇 お休みの日</button>
-      <button id="mode-short" aria-pressed="false">※ 時間を短くする日</button>
+      <button id="mode-short" aria-pressed="false">※ を付ける日</button>
     </div>
     <p class="hint" id="hint"></p>
     <div class="cal">
@@ -98,9 +100,9 @@ select{height:46px;font-size:17px;padding:0 8px;border:1px solid #bbb;border-rad
     </div>
     <div class="count">お休み <b id="count">0</b> 日</div>
     <div class="shortbox" id="shortbox" hidden>
-      <h2>※ 時間を短くする日</h2>
-      <div id="shortrows"></div>
-      <div class="small" id="shortsample"></div>
+      <label for="note" style="font-size:15px;font-weight:700">※ のあとに入る文</label>
+      <textarea id="note" rows="2" placeholder="例：12月31日は18:30までの営業となります。" style="font-size:17px;padding:10px 12px;border:1px solid #bbb;border-radius:8px;font-family:inherit;color:var(--ink);resize:vertical"></textarea>
+      <div class="small">張り紙では「※」のすぐあとに、この文がそのまま入ります。改行もそのまま入ります。</div>
     </div>
     <div class="actions">
       <button class="btn main" id="go-preview">出来上がりを見る</button>
@@ -189,30 +191,28 @@ function toggle(c) {
   const wasOff = c.off, wasShort = c.d in sm;
   delete sm[c.d];
   if (mode === 'off' && !wasOff) list.push(c.d);
-  if (mode === 'short' && !wasShort) sm[c.d] = '18:30';
+  if (mode === 'short' && !wasShort) sm[c.d] = true;
   data.off[k] = list.sort((a, b) => a - b);
   data.short[k] = sm;
   save(); render();
 }
 
-const noteLines = (y, m) => {
-  const sm = shortMap(y, m);
-  return Object.keys(sm).map(Number).sort((a, b) => a - b)
-    .map(d => '※' + m + '月' + d + '日の営業時間は\n' + sm[d] + 'までとさせていただきます。');
-};
+// ※のお知らせ文（月ごとに1つ）。「※」のあとに入力した文をそのまま入れる
+const noteText = (y, m) => ((data.note || {})[key(y, m)] || '').trim();
+const noteLines = (y, m) => noteText(y, m) ? ['※' + noteText(y, m)] : [];
 
 function render() {
   $('y').textContent = Y + '年';
   $('m').textContent = M;
   $('mode-off').setAttribute('aria-pressed', mode === 'off');
   $('mode-short').setAttribute('aria-pressed', mode === 'short');
-  $('hint').textContent = mode === 'off' ? 'お休みの日をタップしてください' : '営業時間を短くする日をタップしてください';
+  $('hint').textContent = mode === 'off' ? 'お休みの日をタップしてください' : '※を付ける日をタップしてください';
   const box = $('days');
   box.textContent = '';
   for (const c of cells(Y, M)) {
     const b = document.createElement('button');
     b.className = (c.side ? 'side ' : '') + (c.off ? 'off' : c.short ? 'short' : '');
-    b.setAttribute('aria-label', c.m + '月' + c.d + '日' + (c.off ? ' お休み' : '') + (c.short ? ' ' + c.short + 'まで' : ''));
+    b.setAttribute('aria-label', c.m + '月' + c.d + '日' + (c.off ? ' お休み' : '') + (c.short ? ' ※' : ''));
     if (c.short) { const s = document.createElement('span'); s.className = 'mark'; s.textContent = '※'; b.append(s); }
     const n = document.createElement('span'); n.className = 'n'; n.textContent = c.side ? c.m + '/' + c.d : c.d;
     b.append(n);
@@ -220,20 +220,10 @@ function render() {
     box.append(b);
   }
   $('count').textContent = offList(Y, M).length;
-  const sm = shortMap(Y, M), ds = Object.keys(sm).map(Number).sort((a, b) => a - b);
-  $('shortbox').hidden = !ds.length;
-  const rows = $('shortrows'); rows.textContent = '';
-  for (const d of ds) {
-    const r = document.createElement('div'); r.className = 'srow';
-    const s = document.createElement('span'); s.textContent = M + '月' + d + '日';
-    const l = document.createElement('label'); l.textContent = '閉店'; l.htmlFor = 'close-' + d;
-    const sel = document.createElement('select'); sel.id = 'close-' + d;
-    for (let h = 12; h <= 20; h++) for (const mi of ['00', '30']) { const o = new Option(h + ':' + mi); sel.add(o); }
-    sel.value = sm[d];
-    sel.addEventListener('change', () => { data.short[key(Y, M)][d] = sel.value; save(); render(); });
-    r.append(s, l, sel); rows.append(r);
-  }
-  $('shortsample').textContent = ds.length ? 'お知らせ文は自動で入ります：' + noteLines(Y, M)[0].replace('\n', '') : '';
+  const marked = cells(Y, M).some(c => c.short);
+  $('shortbox').hidden = !(marked || noteText(Y, M) || mode === 'short');
+  const nt = $('note');
+  if (document.activeElement !== nt) nt.value = (data.note || {})[key(Y, M)] || '';
 }
 
 // ---------- 出来上がりの絵を描く（A4：794×1123 を基準） ----------
@@ -296,12 +286,17 @@ function drawA4(scale) {
   let yb = B - 8;
   for (let i = fl.length - 1; i >= 0; i--) { ctx.fillText(fl[i], R, yb); yb -= 36; }
   let bottom = yb + 36 - 26 - 22;
-  ctx.textAlign = 'left'; ctx.fillStyle = INK; ctx.font = '900 24px ' + FONT;
+  ctx.textAlign = 'left'; ctx.fillStyle = INK;
+  // 注意書きは1行に収める（入らなければ文字を小さく、それでも無理なら折り返す）
+  const nl = noteLines(Y, M);
+  let ns = 24;
+  ctx.font = '900 ' + ns + 'px ' + FONT;
+  while (ns > 17 && nl.join('\n').split('\n').some(n => ctx.measureText(n).width > R - L)) { ns--; ctx.font = '900 ' + ns + 'px ' + FONT; }
   const notes = [];
-  for (const n of noteLines(Y, M)) notes.push(...wrap(ctx, n, R - L));
+  for (const n of nl) notes.push(...wrap(ctx, n, R - L));
   if (notes.length) {
-    for (let i = notes.length - 1; i >= 0; i--) { ctx.fillText(notes[i], L, bottom); bottom -= 35; }
-    bottom = bottom + 35 - 24 - 22;
+    for (let i = notes.length - 1; i >= 0; i--) { ctx.fillText(notes[i], L, bottom); bottom -= ns + 11; }
+    bottom = bottom + ns + 11 - ns - 22;
   }
 
   // カレンダー
@@ -405,6 +400,7 @@ $('prev').onclick = () => { [Y, M] = shift(Y, M, -1); render(); };
 $('next').onclick = () => { [Y, M] = shift(Y, M, 1); render(); };
 $('mode-off').onclick = () => { mode = 'off'; render(); };
 $('mode-short').onclick = () => { mode = 'short'; render(); };
+$('note').addEventListener('input', e => { data.note = data.note || {}; data.note[key(Y, M)] = e.target.value; save(); });
 $('go-preview').onclick = () => show('v-preview');
 $('go-settings').onclick = () => show('v-settings');
 $('back1').onclick = $('back2').onclick = () => { show('v-edit'); render(); };
@@ -423,6 +419,9 @@ async function ready() {
   const lg = $('logo');
   if (!lg.complete) await new Promise(r => { lg.onload = r; lg.onerror = r; });
 }
+
+// 2本指で画面が拡大されないようにする（連続タップの拡大は CSS の touch-action で止めている）
+for (const ev of ['gesturestart', 'gesturechange']) document.addEventListener(ev, e => e.preventDefault(), { passive: false });
 
 render();
 }
